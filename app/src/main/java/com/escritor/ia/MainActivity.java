@@ -148,6 +148,7 @@ public class MainActivity extends Activity {
         if (c != null && c.moveToFirst())
           name = c.getString(c.getColumnIndexOrThrow(android.provider.OpenableColumns.DISPLAY_NAME));
       }
+      if (name.toLowerCase().endsWith(".pdf")) { importPdf(uri, name.substring(0, name.length() - 4)); return; }
       if (!name.toLowerCase().matches(".*\\.(txt|md)")) {
         Toast.makeText(this, "Escolha um arquivo .txt ou .md", Toast.LENGTH_LONG).show();
         return;
@@ -165,6 +166,36 @@ public class MainActivity extends Activity {
       }
       web.evaluateJavascript("imported(" + JSONObject.quote(name) + "," + JSONObject.quote(text) + ")", null);
     } catch (Exception e) { Toast.makeText(this, "Falha ao importar", Toast.LENGTH_LONG).show(); }
+  }
+
+  private void importPdf(final android.net.Uri uri, final String name) {
+    Toast.makeText(this, "Lendo o PDF, aguarde...", Toast.LENGTH_LONG).show();
+    new Thread(() -> {
+      String text = "";
+      try (InputStream in = getContentResolver().openInputStream(uri)) {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());
+        try (com.tom_roush.pdfbox.pdmodel.PDDocument doc = com.tom_roush.pdfbox.pdmodel.PDDocument.load(in)) {
+          text = new com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc);
+        }
+      } catch (Throwable e) {
+        runOnUiThread(() -> Toast.makeText(this, "Falha ao ler o PDF (protegido ou grande demais?)", Toast.LENGTH_LONG).show());
+        return;
+      }
+      // junta as linhas quebradas pela página em parágrafos
+      StringBuilder b = new StringBuilder();
+      for (String raw : text.split("\n")) {
+        String l = raw.trim();
+        if (l.isEmpty() || l.matches("\\d+")) continue;
+        boolean title = l.matches("(?iu)cap[íi]tulo\\s+(\\d+|[ivxlc]+)\\b.{0,60}");
+        if (title) b.append("\n\n").append(l).append("\n\n");
+        else b.append(l).append(l.matches(".*[.!?:…\"”]") ? "\n\n" : " ");
+      }
+      final String result = b.toString().replaceAll("\n{3,}", "\n\n").trim();
+      runOnUiThread(() -> {
+        if (result.isEmpty()) Toast.makeText(this, "Esse PDF não tem texto (é só imagem)", Toast.LENGTH_LONG).show();
+        else web.evaluateJavascript("imported(" + JSONObject.quote(name) + "," + JSONObject.quote(result) + ")", null);
+      });
+    }).start();
   }
 
   @Override protected void onActivityResult(int req, int result, Intent data) {
