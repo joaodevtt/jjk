@@ -19,7 +19,6 @@ public class MainActivity extends Activity {
   private WebView web;
   private volatile HttpURLConnection conn;
   private String exportText;
-  private boolean exportPdf;
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
@@ -86,7 +85,9 @@ public class MainActivity extends Activity {
           conn = c;
           c.setInstanceFollowRedirects(false);
           c.setConnectTimeout(20000); c.setReadTimeout(300000);
-          c.setRequestProperty("Authorization", "Bearer " + apiKey());
+          // a chave da NVIDIA nunca vai para o site de pesquisa
+          if (url.startsWith("https://api.tavily.com/")) c.setRequestProperty("X-Tavily-Access-Mode", "keyless");
+          else c.setRequestProperty("Authorization", "Bearer " + apiKey());
           if (!body.isEmpty()) {
             c.setDoOutput(true); c.setRequestProperty("Content-Type", "application/json");
             try (OutputStream o = c.getOutputStream()) { o.write(body.getBytes("UTF-8")); }
@@ -104,108 +105,45 @@ public class MainActivity extends Activity {
       final HttpURLConnection c = conn;
       if (c != null) new Thread(c::disconnect).start();
     }
-    @JavascriptInterface public void importBook() {
-      startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-          .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2);
+    @JavascriptInterface public void saveFile(String name, String text) {
+      String file = name.replaceAll("[\\\\/:*?\"<>|]", "_") + ".txt";
+      String msg = "Salvo em Downloads/EscritorIA/" + file;
+      try {
+        OutputStream o;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+          String old = getPreferences(0).getString("f:" + file, null);
+          android.net.Uri uri = old == null ? null : android.net.Uri.parse(old);
+          try { o = getContentResolver().openOutputStream(uri, "wt"); }
+          catch (Exception e) {
+            ContentValues v = new ContentValues();
+            v.put("_display_name", file);
+            v.put("mime_type", "text/plain");
+            v.put("relative_path", "Download/EscritorIA");
+            uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            o = getContentResolver().openOutputStream(uri, "wt");
+            getPreferences(0).edit().putString("f:" + file, uri.toString()).apply();
+          }
+        } else {
+          File f = new File(getExternalFilesDir(null), file);
+          o = new FileOutputStream(f);
+          msg = "Salvo em " + f.getPath();
+        }
+        try (OutputStream out = o) { out.write(text.getBytes("UTF-8")); }
+      } catch (Exception e) { msg = "Não consegui salvar o arquivo"; }
+      final String m = msg;
+      runOnUiThread(() -> Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show());
     }
     @JavascriptInterface public void export(String name, String text) {
       exportText = text;
-      exportPdf = name.endsWith(".pdf");
       startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
           .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name), 1);
     }
   }
 
-  // página A4 (595x842) com margem de 50
-  private void writePdf(String text, OutputStream o) throws IOException {
-    android.text.TextPaint paint = new android.text.TextPaint(1);
-    paint.setTextSize(12);
-    paint.setTypeface(android.graphics.Typeface.SERIF);
-    android.text.StaticLayout l = android.text.StaticLayout.Builder
-        .obtain(text, 0, text.length(), paint, 495).setLineSpacing(4, 1).build();
-    android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
-    int line = 0, n = 1;
-    while (line < l.getLineCount()) {
-      int top = l.getLineTop(line), end = line + 1;
-      while (end < l.getLineCount() && l.getLineBottom(end) - top <= 742) end++;
-      android.graphics.pdf.PdfDocument.Page page = doc.startPage(
-          new android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, n++).create());
-      android.graphics.Canvas c = page.getCanvas();
-      c.translate(50, 50 - top);
-      c.clipRect(0, top, 495, l.getLineBottom(end - 1));
-      l.draw(c);
-      doc.finishPage(page);
-      line = end;
-    }
-    doc.writeTo(o);
-    doc.close();
-  }
-
-  private void importFile(android.net.Uri uri) {
-    try {
-      String name = "Livro importado";
-      try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
-        if (c != null && c.moveToFirst())
-          name = c.getString(c.getColumnIndexOrThrow(android.provider.OpenableColumns.DISPLAY_NAME));
-      }
-      if (name.toLowerCase().endsWith(".pdf")) { importPdf(uri, name.substring(0, name.length() - 4)); return; }
-      if (!name.toLowerCase().matches(".*\\.(txt|md)")) {
-        Toast.makeText(this, "Escolha um arquivo .txt ou .md", Toast.LENGTH_LONG).show();
-        return;
-      }
-      String text = read(getContentResolver().openInputStream(uri));
-      // arquivo antigo do Windows (ANSI)
-      if (text.indexOf('\uFFFD') >= 0) {
-        try (InputStream in = getContentResolver().openInputStream(uri);
-             Reader r = new InputStreamReader(in, "windows-1252")) {
-          StringBuilder b = new StringBuilder();
-          char[] buf = new char[8192]; int n;
-          while ((n = r.read(buf)) > 0) b.append(buf, 0, n);
-          text = b.toString();
-        }
-      }
-      web.evaluateJavascript("imported(" + JSONObject.quote(name) + "," + JSONObject.quote(text) + ")", null);
-    } catch (Exception e) { Toast.makeText(this, "Falha ao importar", Toast.LENGTH_LONG).show(); }
-  }
-
-  private void importPdf(final android.net.Uri uri, final String name) {
-    Toast.makeText(this, "Lendo o PDF, aguarde...", Toast.LENGTH_LONG).show();
-    new Thread(() -> {
-      String text = "";
-      try (InputStream in = getContentResolver().openInputStream(uri)) {
-        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());
-        try (com.tom_roush.pdfbox.pdmodel.PDDocument doc = com.tom_roush.pdfbox.pdmodel.PDDocument.load(in)) {
-          text = new com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc);
-        }
-      } catch (Throwable e) {
-        runOnUiThread(() -> Toast.makeText(this, "Falha ao ler o PDF (protegido ou grande demais?)", Toast.LENGTH_LONG).show());
-        return;
-      }
-      // junta as linhas quebradas pela página em parágrafos
-      StringBuilder b = new StringBuilder();
-      for (String raw : text.split("\n")) {
-        String l = raw.trim();
-        if (l.isEmpty() || l.matches("\\d+")) continue;
-        boolean title = l.matches("(?iu)cap[íi]tulo\\s+(\\d+|[ivxlc]+)\\b.{0,60}");
-        if (title) b.append("\n\n").append(l).append("\n\n");
-        else b.append(l).append(l.matches(".*[.!?:…\"”]") ? "\n\n" : " ");
-      }
-      final String result = b.toString().replaceAll("\n{3,}", "\n\n").trim();
-      runOnUiThread(() -> {
-        if (result.isEmpty()) Toast.makeText(this, "Esse PDF não tem texto (é só imagem)", Toast.LENGTH_LONG).show();
-        else web.evaluateJavascript("imported(" + JSONObject.quote(name) + "," + JSONObject.quote(result) + ")", null);
-      });
-    }).start();
-  }
-
   @Override protected void onActivityResult(int req, int result, Intent data) {
-    if (req == 2) {
-      if (result == RESULT_OK && data != null) importFile(data.getData());
-      return;
-    }
     if (req != 1 || result != RESULT_OK || data == null) return;
     try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
-      if (exportPdf) writePdf(exportText, o); else o.write(exportText.getBytes("UTF-8"));
+      o.write(exportText.getBytes("UTF-8"));
       Toast.makeText(this, "Livro exportado", Toast.LENGTH_SHORT).show();
     } catch (Exception e) { Toast.makeText(this, "Falha ao exportar", Toast.LENGTH_LONG).show(); }
   }

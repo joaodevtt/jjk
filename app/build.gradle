@@ -1,7 +1,5 @@
 plugins { id 'com.android.application' }
-dependencies { implementation 'com.tom-roush:pdfbox-android:2.0.27.0' }
 android {
-  packaging { resources { excludes += 'META-INF/versions/**' } }
   namespace 'com.escritor.ia'
   compileSdk 34
   defaultConfig { applicationId 'com.escritor.ia'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
