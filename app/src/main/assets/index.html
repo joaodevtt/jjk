@@ -1,0 +1,107 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#141318;--card:#201e26;--tx:#e9e5dc;--ac:#d9a85b}
+.light{--bg:#f7f3ea;--card:#fff;--tx:#242128;--ac:#8a5a14}
+body{margin:0;padding:12px 12px 80px;background:var(--bg);color:var(--tx);font:16px sans-serif}
+input,textarea,select,button{box-sizing:border-box;font:inherit;color:var(--tx);background:var(--card);border:1px solid #8885;border-radius:10px;padding:11px;margin:4px 0}
+input,textarea,select{width:100%}
+#text{height:52vh;font:19px/1.7 serif}
+button.p{background:var(--ac);color:var(--bg);font-weight:bold}
+.row{display:flex;gap:6px;flex-wrap:wrap}.row>*{flex:1}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card)}nav button{flex:1;border:0;margin:0;padding:18px}
+nav .on{color:var(--ac);font-weight:bold}
+[hidden]{display:none!important}
+#out{white-space:pre-wrap;font:18px/1.6 serif;background:var(--card);padding:12px;border-radius:10px}
+</style>
+<section id="books">
+ <div class="row"><select id="bookSel"></select><button id="newBook" style="flex:0">＋ Livro</button></div>
+ <div id="bookForm">
+  <input id="title" placeholder="Título"><input id="genre" placeholder="Gênero"><input id="btone" placeholder="Tom da narrativa">
+  <textarea id="synopsis" rows="5" placeholder="Sinopse"></textarea>
+  <textarea id="chars" rows="5" placeholder="Personagens, um por linha (Nome: descrição)"></textarea>
+  <div class="row"><button id="txt">Exportar TXT</button><button id="md">Exportar Markdown</button><button id="delBook">Excluir livro</button></div>
+ </div>
+</section>
+<section id="editor" hidden>
+ <select id="chapSel"></select>
+ <div class="row"><button id="newChap">＋ Capítulo</button><button id="up">↑</button><button id="down">↓</button><button id="delChap">🗑</button></div>
+ <input id="ctitle" placeholder="Nome do capítulo">
+ <textarea id="text" placeholder="Escreva ou cole seu texto aqui..."></textarea>
+ <textarea id="idea" rows="3" placeholder="O que deve acontecer na cena?"></textarea>
+ <div class="row"><select id="pov"><option>3ª pessoa</option><option>1ª pessoa</option></select>
+  <select id="tone"><option value="">Tom do livro</option><option>sombrio</option><option>leve</option><option>tenso</option><option>romântico</option><option>aventura</option></select>
+  <select id="size"><option value="200">~200 palavras</option><option value="500" selected>~500</option><option value="1000">~1000</option><option value="2000">~2000</option></select></div>
+ <div class="row" id="acts"><button data-a="new">Escrever do zero</button><button data-a="cont">Continuar história</button><button data-a="rew">Reescrever ou melhorar</button><button data-a="exp">Expandir cena</button></div>
+ <div id="loading" hidden>⏳ Gerando... <button id="cancel">Cancelar</button></div>
+ <div id="result" hidden><div id="out"></div><div class="row"><button class="p" id="apply">Inserir no capítulo</button><button id="discard">Descartar</button></div></div>
+</section>
+<section id="config" hidden>
+ <input id="key" type="password" placeholder="Chave de API (nvapi-...)">
+ <input id="url" placeholder="URL base">
+ <input id="model" list="models" placeholder="ID do modelo"><datalist id="models"><option value="openai/gpt-oss-20b"><option value="nvidia/nemotron-3-ultra-550b-a55b"></datalist>
+ <button class="p" id="saveCfg">Salvar</button><button id="list">Buscar modelos</button><select id="found" hidden></select>
+ <button id="theme">Modo claro/escuro</button>
+</section>
+<nav><button data-t="books" class="on">Livros</button><button data-t="editor">Editor</button><button data-t="config">Configurações</button></nav>
+<script>
+const $=id=>document.getElementById(id), uid=()=>Date.now().toString(36);
+const chapter=n=>({id:uid()+'c',title:'Capítulo '+n,text:''});
+const book=()=>({id:uid(),title:'Novo livro',genre:'',btone:'',synopsis:'',chars:'',chaps:[chapter(1)]});
+let S;try{S=JSON.parse(App.load())}catch(e){}
+S=S||{books:[book()],url:'https://integrate.api.nvidia.com/v1',model:'openai/gpt-oss-20b'};
+let bi=0,ci=0,req=0,job=null,listing=false;
+const B=()=>S.books[bi], C=()=>B().chaps[ci], save=()=>App.save(JSON.stringify(S));
+const FIELDS=['title','genre','btone','synopsis','chars'];
+function fill(sel,arr,i){sel.replaceChildren(...arr.map((x,n)=>new Option(x.title,n)));sel.value=i}
+function render(){fill($('bookSel'),S.books,bi);fill($('chapSel'),B().chaps,ci);FIELDS.forEach(f=>$(f).value=B()[f]);$('ctitle').value=C().title;$('text').value=C().text;document.body.className=S.light?'light':''}
+FIELDS.forEach(f=>$(f).oninput=()=>{B()[f]=$(f).value;save();if(f=='title')fill($('bookSel'),S.books,bi)});
+$('ctitle').oninput=()=>{C().title=$('ctitle').value;save();fill($('chapSel'),B().chaps,ci)};
+$('text').oninput=()=>{C().text=$('text').value;save()};
+$('bookSel').onchange=e=>{bi=+e.target.value;ci=0;render()};
+$('chapSel').onchange=e=>{ci=+e.target.value;render()};
+$('newBook').onclick=()=>{S.books.push(book());bi=S.books.length-1;ci=0;save();render()};
+$('newChap').onclick=()=>{B().chaps.push(chapter(B().chaps.length+1));ci=B().chaps.length-1;save();render()};
+$('delBook').onclick=()=>{if(!confirm('Excluir este livro?'))return;S.books.splice(bi,1);if(!S.books.length)S.books=[book()];bi=ci=0;save();render()};
+$('delChap').onclick=()=>{if(!confirm('Excluir este capítulo?'))return;B().chaps.splice(ci,1);if(!B().chaps.length)B().chaps=[chapter(1)];ci=0;save();render()};
+function move(d){const a=B().chaps,j=ci+d;if(j<0||j>=a.length)return;[a[ci],a[j]]=[a[j],a[ci]];ci=j;save();render()}
+$('up').onclick=()=>move(-1);$('down').onclick=()=>move(1);
+function exp(md){const h=md?'# ':'';App.export((B().title||'livro')+(md?'.md':'.txt'),h+B().title+'\n\n'+B().chaps.map(c=>(md?'## ':'')+c.title+'\n\n'+c.text).join('\n\n'))}
+$('txt').onclick=()=>exp(false);$('md').onclick=()=>exp(true);
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));['books','editor','config'].forEach(s=>$(s).hidden=s!=b.dataset.t)});
+$('url').value=S.url;$('model').value=S.model;if(App.hasKey())$('key').placeholder='Chave salva (digite para trocar)';
+$('saveCfg').onclick=()=>{const k=$('key').value.trim();if(k&&!App.setKey(k))return alert('Não foi possível salvar a chave');$('key').value='';S.url=$('url').value.trim().replace(/\/+$/,'');S.model=$('model').value.trim();save();alert('Salvo')};
+$('theme').onclick=()=>{S.light=!S.light;save();render()};
+function busy(v){$('loading').hidden=!v;document.querySelectorAll('#acts button,#list').forEach(b=>b.disabled=v)}
+function send(path,body){if(!App.hasKey())return alert('Salve sua chave de API em Configurações'),false;busy(true);App.request(++req,S.url+path,body);return true}
+$('list').onclick=()=>{listing=send('/models','')};
+$('cancel').onclick=()=>{req++;App.cancel();busy(false)};
+document.querySelectorAll('#acts button').forEach(btn=>btn.onclick=()=>{
+ const a=btn.dataset.a,t=$('text'),s=t.selectionStart,e=t.selectionEnd,sel=t.value.slice(s,e),idea=$('idea').value.trim(),tail=t.value.slice(-3500);
+ if((a=='rew'||a=='exp')&&!sel)return alert('Selecione um trecho do texto primeiro');
+ if(a=='new'&&!idea)return alert('Descreva a ideia da cena');
+ if(a=='cont'&&!tail.trim())return alert('O capítulo está vazio');
+ const all=B().chars.split('\n').filter(x=>x.trim()),ctx=(idea+tail+sel).toLowerCase();
+ const inv=all.filter(x=>ctx.includes(x.split(':')[0].trim().toLowerCase()));
+ const task={new:'Escreva uma cena nova com base na ideia.',cont:'Continue exatamente de onde o texto para, no mesmo estilo, sem repetir.',rew:'Reescreva e melhore o TRECHO.',exp:'Expanda o TRECHO com mais detalhes, ações e diálogos.'}[a];
+ const user=`Título: ${B().title}\nGênero: ${B().genre}\nSinopse: ${B().synopsis}\nPersonagens: ${(inv.length?inv:all).join('; ')}\nCapítulo: ${C().title}\n\nÚLTIMOS PARÁGRAFOS:\n${a=='rew'||a=='exp'?t.value.slice(Math.max(0,s-2000),s):tail}\n\n${sel&&(a=='rew'||a=='exp')?'TRECHO:\n'+sel+'\n\n':''}TAREFA: ${task}\nIdeia do autor: ${idea||'(livre)'}\nPonto de vista: ${$('pov').value}. Tom: ${$('tone').value||B().btone||'o do texto'}. Tamanho: cerca de ${$('size').value} palavras.`;
+ job={a,s,e,sel,c:C()};listing=false;$('result').hidden=true;
+ send('/chat/completions',JSON.stringify({model:S.model,max_tokens:+$('size').value*2+2000,temperature:0.8,messages:[{role:'system',content:'Você é um escritor de ficção. Responda em português do Brasil somente com o texto da história, sem comentários.'},{role:'user',content:user}]}))
+});
+function done(id,code,res){
+ if(id!=req)return;busy(false);
+ if(code!=200){const m={'-1':'Sem internet ou endereço incorreto.','-2':'A IA demorou demais. Tente um tamanho menor.',401:'Chave de API inválida.',403:'Chave sem permissão.',404:'Modelo ou URL não encontrado (ou indisponível para sua conta).',429:'Limite de uso atingido. Aguarde e tente de novo.'};return alert(m[code]||'Erro '+code+': '+res.slice(0,200))}
+ try{const j=JSON.parse(res);
+  if(listing){const f=$('found');f.replaceChildren(new Option('Escolha um modelo',''),...j.data.map(m=>new Option(m.id)));f.hidden=false;return}
+  const c=j.choices[0],txt=(c.message.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim();
+  if(!txt)return alert('A IA não devolveu texto. Tente outro modelo.');
+  $('out').textContent=txt;$('result').hidden=false;if(c.finish_reason=='length')alert('O texto foi cortado pelo limite. Use Continuar.')
+ }catch(e){alert('Resposta inesperada do servidor')}
+}
+$('found').onchange=e=>{if(e.target.value)$('model').value=e.target.value};
+$('discard').onclick=()=>$('result').hidden=true;
+$('apply').onclick=()=>{const {a,s,e,sel,c}=job,n=$('out').textContent;
+ if(a=='rew'||a=='exp'){if(c.text.slice(s,e)!=sel)return alert('O trecho original mudou. Selecione e gere de novo.');c.text=c.text.slice(0,s)+n+c.text.slice(e)}
+ else c.text+=(c.text?'\n\n':'')+n;
+ save();render();$('result').hidden=true};
+render();
+</script></html>
