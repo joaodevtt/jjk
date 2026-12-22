@@ -19,7 +19,7 @@ nav .on{color:var(--ac);font-weight:bold}
   <input id="title" placeholder="Título"><input id="genre" placeholder="Gênero"><input id="btone" placeholder="Tom da narrativa">
   <textarea id="synopsis" rows="5" placeholder="Sinopse"></textarea>
   <textarea id="chars" rows="5" placeholder="Personagens, um por linha (Nome: descrição)"></textarea>
-  <div class="row"><button id="txt">Exportar TXT</button><button id="md">Exportar Markdown</button><button id="delBook">Excluir livro</button></div>
+  <div class="row"><button id="txt">Exportar TXT</button><button id="md">Exportar Markdown</button><button id="pdf">Exportar PDF</button><button id="delBook">Excluir livro</button></div>
  </div>
 </section>
 <section id="editor" hidden>
@@ -66,7 +66,7 @@ $('delChap').onclick=()=>{if(!confirm('Excluir este capítulo?'))return;B().chap
 function move(d){const a=B().chaps,j=ci+d;if(j<0||j>=a.length)return;[a[ci],a[j]]=[a[j],a[ci]];ci=j;save();render()}
 $('up').onclick=()=>move(-1);$('down').onclick=()=>move(1);
 function exp(md){const h=md?'# ':'';App.export((B().title||'livro')+(md?'.md':'.txt'),h+B().title+'\n\n'+B().chaps.map(c=>(md?'## ':'')+c.title+'\n\n'+c.text).join('\n\n'))}
-$('txt').onclick=()=>exp(false);$('md').onclick=()=>exp(true);
+$('pdf').onclick=()=>App.export((B().title||'livro')+'.pdf',B().title+'\n\n'+B().chaps.map(c=>c.title+'\n\n'+c.text).join('\n\n'));$('txt').onclick=()=>exp(false);$('md').onclick=()=>exp(true);
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));['books','editor','config'].forEach(s=>$(s).hidden=s!=b.dataset.t)});
 $('url').value=S.url;$('model').value=S.model;if(App.hasKey())$('key').placeholder='Chave salva (digite para trocar)';
 $('saveCfg').onclick=()=>{const k=$('key').value.trim();if(k&&!App.setKey(k))return alert('Não foi possível salvar a chave');$('key').value='';S.url=$('url').value.trim().replace(/\/+$/,'');S.model=$('model').value.trim();save();alert('Salvo')};

@@ -19,6 +19,7 @@ public class MainActivity extends Activity {
   private WebView web;
   private volatile HttpURLConnection conn;
   private String exportText;
+  private boolean exportPdf;
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
@@ -105,15 +106,41 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public void export(String name, String text) {
       exportText = text;
+      exportPdf = name.endsWith(".pdf");
       startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
           .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name), 1);
     }
   }
 
+  // página A4 (595x842) com margem de 50
+  private void writePdf(String text, OutputStream o) throws IOException {
+    android.text.TextPaint paint = new android.text.TextPaint(1);
+    paint.setTextSize(12);
+    paint.setTypeface(android.graphics.Typeface.SERIF);
+    android.text.StaticLayout l = android.text.StaticLayout.Builder
+        .obtain(text, 0, text.length(), paint, 495).setLineSpacing(4, 1).build();
+    android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
+    int line = 0, n = 1;
+    while (line < l.getLineCount()) {
+      int top = l.getLineTop(line), end = line + 1;
+      while (end < l.getLineCount() && l.getLineBottom(end) - top <= 742) end++;
+      android.graphics.pdf.PdfDocument.Page page = doc.startPage(
+          new android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, n++).create());
+      android.graphics.Canvas c = page.getCanvas();
+      c.translate(50, 50 - top);
+      c.clipRect(0, top, 495, l.getLineBottom(end - 1));
+      l.draw(c);
+      doc.finishPage(page);
+      line = end;
+    }
+    doc.writeTo(o);
+    doc.close();
+  }
+
   @Override protected void onActivityResult(int req, int result, Intent data) {
     if (req != 1 || result != RESULT_OK || data == null) return;
     try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
-      o.write(exportText.getBytes("UTF-8"));
+      if (exportPdf) writePdf(exportText, o); else o.write(exportText.getBytes("UTF-8"));
       Toast.makeText(this, "Livro exportado", Toast.LENGTH_SHORT).show();
     } catch (Exception e) { Toast.makeText(this, "Falha ao exportar", Toast.LENGTH_LONG).show(); }
   }
