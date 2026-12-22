@@ -14,7 +14,7 @@ nav .on{color:var(--ac);font-weight:bold}
 #out{white-space:pre-wrap;font:18px/1.6 serif;background:var(--card);padding:12px;border-radius:10px}
 </style>
 <section id="books">
- <div class="row"><select id="bookSel"></select><button id="newBook" style="flex:0">＋ Livro</button></div>
+ <div class="row"><select id="bookSel"></select><button id="newBook" style="flex:0">＋ Livro</button><button id="imp" style="flex:0">📥 Importar</button></div>
  <div id="bookForm">
   <input id="title" placeholder="Título"><input id="genre" placeholder="Gênero"><input id="btone" placeholder="Tom da narrativa">
   <textarea id="synopsis" rows="5" placeholder="Sinopse"></textarea>
@@ -87,6 +87,20 @@ document.querySelectorAll('#acts button').forEach(btn=>btn.onclick=()=>{
  job={a,s,e,sel,c:C()};listing=false;$('result').hidden=true;
  send('/chat/completions',JSON.stringify({model:S.model,max_tokens:+$('size').value*2+2000,temperature:0.8,messages:[{role:'system',content:'Você é um escritor de ficção. Responda em português do Brasil somente com o texto da história, sem comentários.'},{role:'user',content:user}]}))
 });
+$('imp').onclick=()=>App.importBook();
+function imported(name,text){
+ const b=book();b.title=name.replace(/\.(txt|md)$/i,'');b.chaps=[];
+ let c=null;
+ for(const l of text.replace(/^\uFEFF/,'').replace(/\r/g,'').split('\n')){
+  const h=l.match(/^##\s+(.+)$/)||l.match(/^\s*(cap[íi]tulo\s+(?:\d+|[ivxlc]+)(?:\s*[:.\-–—].{0,60})?)\s*$/i);
+  if(h){c={id:uid()+b.chaps.length,title:h[1].trim(),text:''};b.chaps.push(c);continue}
+  if(!c){if(!l.trim()||l.trim()==b.title||/^#\s/.test(l))continue;c={id:uid()+'i',title:'Início',text:''};b.chaps.push(c)}
+  c.text+=l+'\n';
+ }
+ b.chaps.forEach(x=>x.text=x.text.trim());
+ if(!b.chaps.length)b.chaps=[chapter(1)];
+ S.books.push(b);bi=S.books.length-1;ci=0;save();render();alert('Importado: '+b.chaps.length+' capítulo(s)');
+}
 function done(id,code,res){
  if(id!=req)return;busy(false);
  if(code!=200){const m={'-1':'Sem internet ou endereço incorreto.','-2':'A IA demorou demais. Tente um tamanho menor.',401:'Chave de API inválida.',403:'Chave sem permissão.',404:'Modelo ou URL não encontrado (ou indisponível para sua conta).',429:'Limite de uso atingido. Aguarde e tente de novo.'};return alert(m[code]||'Erro '+code+': '+res.slice(0,200))}

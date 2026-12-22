@@ -104,6 +104,10 @@ public class MainActivity extends Activity {
       final HttpURLConnection c = conn;
       if (c != null) new Thread(c::disconnect).start();
     }
+    @JavascriptInterface public void importBook() {
+      startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+          .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2);
+    }
     @JavascriptInterface public void export(String name, String text) {
       exportText = text;
       exportPdf = name.endsWith(".pdf");
@@ -137,7 +141,37 @@ public class MainActivity extends Activity {
     doc.close();
   }
 
+  private void importFile(android.net.Uri uri) {
+    try {
+      String name = "Livro importado";
+      try (android.database.Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+        if (c != null && c.moveToFirst())
+          name = c.getString(c.getColumnIndexOrThrow(android.provider.OpenableColumns.DISPLAY_NAME));
+      }
+      if (!name.toLowerCase().matches(".*\\.(txt|md)")) {
+        Toast.makeText(this, "Escolha um arquivo .txt ou .md", Toast.LENGTH_LONG).show();
+        return;
+      }
+      String text = read(getContentResolver().openInputStream(uri));
+      // arquivo antigo do Windows (ANSI)
+      if (text.indexOf('\uFFFD') >= 0) {
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             Reader r = new InputStreamReader(in, "windows-1252")) {
+          StringBuilder b = new StringBuilder();
+          char[] buf = new char[8192]; int n;
+          while ((n = r.read(buf)) > 0) b.append(buf, 0, n);
+          text = b.toString();
+        }
+      }
+      web.evaluateJavascript("imported(" + JSONObject.quote(name) + "," + JSONObject.quote(text) + ")", null);
+    } catch (Exception e) { Toast.makeText(this, "Falha ao importar", Toast.LENGTH_LONG).show(); }
+  }
+
   @Override protected void onActivityResult(int req, int result, Intent data) {
+    if (req == 2) {
+      if (result == RESULT_OK && data != null) importFile(data.getData());
+      return;
+    }
     if (req != 1 || result != RESULT_OK || data == null) return;
     try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
       if (exportPdf) writePdf(exportText, o); else o.write(exportText.getBytes("UTF-8"));
